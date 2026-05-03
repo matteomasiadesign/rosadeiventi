@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rosa dei Venti</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@900&family=Space+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #000;
+    color: #fff;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Space Mono', monospace;
+  }
+
+  /* Fixed canvases */
+  #canvas-bg, #glow-canvas, #grain-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+  }
+  #canvas-bg   { z-index: 0; }
+  #glow-canvas { z-index: 1; }
+  #grain-canvas{ z-index: 2; opacity: 0.028; }
+
+  /* ── Scene ── */
+  .scene {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(14px, 2.5vw, 32px);
+    width: 100%;
+    padding: clamp(12px, 2vmin, 24px);
+    /* Push slightly down so particles going up have room */
+    margin-top: clamp(20px, 4vmin, 60px);
+  }
+
+  /* ── Rose wrap ── */
+  .rose-wrap {
+    position: relative;
+    width: clamp(260px, 42vmin, 460px);
+    height: clamp(260px, 42vmin, 460px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  #rose-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #arc-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  /* Active petal fill — updated by JS */
+  #active-fill {
+    transition: opacity 0.4s;
+  }
+
+  /* Cardinal labels */
+  .cardinal {
+    position: absolute;
+    font-family: 'Space Mono', monospace;
+    font-size: clamp(9px, 1.2vmin, 13px);
+    letter-spacing: 0.22em;
+    color: rgba(255,255,255,0.6);
+    pointer-events: none;
+    z-index: 6;
+    line-height: 1;
+  }
+  .cardinal.n { top: -26px;    left: 50%; transform: translateX(-50%); }
+  .cardinal.s { bottom: -26px; left: 50%; transform: translateX(-50%); }
+  .cardinal.e { right: -26px;  top: 50%; transform: translateY(-50%); }
+  .cardinal.o { left: -26px;   top: 50%; transform: translateY(-50%); }
+
+  /* ── Controls ── */
+  .wind-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(16px, 3vw, 32px);
+    width: 100%;
+    max-width: 520px;
+  }
+
+  .arrow-btn {
+    background: none;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 50%;
+    cursor: pointer;
+    color: rgba(255,255,255,0.4);
+    transition: color 0.2s, border-color 0.2s, background 0.2s;
+    width: clamp(40px, 6vmin, 52px);
+    height: clamp(40px, 6vmin, 52px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  .arrow-btn:hover {
+    color: rgba(255,255,255,1);
+    border-color: rgba(255,255,255,0.35);
+    background: rgba(255,255,255,0.04);
+  }
+  .arrow-btn svg { display: block; }
+
+  .wind-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .wind-name {
+    font-family: 'Playfair Display', serif;
+    font-weight: 900;
+    font-size: clamp(1.6rem, 4.5vmin, 2.8rem);
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: #fff;
+    white-space: nowrap;
+    text-shadow: 0 0 28px rgba(255,255,255,0.5), 0 0 80px rgba(255,255,255,0.1);
+    transition: opacity 0.28s ease;
+  }
+
+  .wind-subtitle {
+    font-family: 'Space Mono', monospace;
+    font-size: clamp(0.5rem, 1.2vmin, 0.65rem);
+    letter-spacing: 0.28em;
+    color: rgba(255,255,255,0.38);
+    text-transform: uppercase;
+    transition: opacity 0.28s ease;
+  }
+
+  .wind-desc {
+    font-family: 'Space Mono', monospace;
+    font-size: clamp(0.5rem, 1.1vmin, 0.6rem);
+    letter-spacing: 0.06em;
+    color: rgba(255,255,255,0.42);
+    text-align: center;
+    width: 100%;
+    max-width: 320px;
+    white-space: normal;
+    line-height: 1.55;
+    height: 2.8em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-style: italic;
+    transition: opacity 0.28s ease;
+  }
+
+  /* Intensity bar */
+  .intensity-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .intensity-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.48rem;
+    letter-spacing: 0.2em;
+    color: rgba(255,255,255,0.25);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .intensity-bar {
+    width: 72px;
+    height: 2px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .intensity-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.5s ease, background 0.5s ease;
+  }
+
+  /* Fading state */
+  .wind-name.fading,
+  .wind-subtitle.fading,
+  .wind-desc.fading,
+  .intensity-wrap.fading { opacity: 0; }
+
+  /* Glitch entrance */
+  @keyframes glitch-in {
+    0%   { opacity: 0; clip-path: inset(40% 0 40% 0); transform: skewX(10deg); }
+    25%  { opacity: 1; clip-path: inset(0% 0 0% 0);   transform: skewX(-4deg); }
+    55%  { clip-path: inset(6% 0 2% 0); transform: translateX(3px) skewX(1deg); }
+    75%  { clip-path: inset(0% 0 0% 0); transform: translateX(-2px); }
+    100% { clip-path: inset(0% 0 0% 0); transform: none; opacity: 1; }
+  }
+  .glitch-in { animation: glitch-in 0.38s ease-out forwards; }
+
+  /* ── Dots ── */
+  .dots {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    justify-content: center;
+  }
+  .dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.16);
+    transition: background 0.3s, transform 0.3s, width 0.3s;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .dot.active {
+    background: rgba(255,255,255,0.85);
+    transform: scale(1.5);
+  }
+
+  /* ── Keyboard hint ── */
+  #kbd-hint {
+    position: fixed;
+    bottom: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.48rem;
+    letter-spacing: 0.22em;
+    color: rgba(255,255,255,0.2);
+    text-transform: uppercase;
+    z-index: 10;
+    opacity: 1;
+    transition: opacity 1s ease;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  #kbd-hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+
+<canvas id="canvas-bg"></canvas>
+<canvas id="glow-canvas"></canvas>
+<canvas id="grain-canvas"></canvas>
+
+<div class="scene">
+
+  <!-- Rosa dei venti -->
+  <div class="rose-wrap" id="rose-wrap">
+
+    <svg id="rose-svg" viewBox="-210 -210 420 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- Active petal fill (updated by JS) -->
+      <g id="active-fill" opacity="0"></g>
+
+      <!-- Big cardinal petals -->
+      <path d="M0,0 L-22,-160 L0,-195 L22,-160 Z" stroke="white" stroke-width="1.2" fill="none" opacity="0.85"/>
+      <path d="M0,0 L-22,160 L0,195 L22,160 Z"    stroke="white" stroke-width="1.2" fill="none" opacity="0.85"/>
+      <path d="M0,0 L160,-22 L195,0 L160,22 Z"    stroke="white" stroke-width="1.2" fill="none" opacity="0.85"/>
+      <path d="M0,0 L-160,-22 L-195,0 L-160,22 Z" stroke="white" stroke-width="1.2" fill="none" opacity="0.85"/>
+
+      <!-- Intercardinal petals -->
+      <path d="M0,0 L100,-100 L118,-118 L100,-100 Z"    stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+      <path d="M0,0 L110,-98 L118,-118 L98,-110 Z"      stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+      <path d="M0,0 L-110,-98 L-118,-118 L-98,-110 Z"   stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+      <path d="M0,0 L-100,-100 L-118,-118 L-100,-100 Z" stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+      <path d="M0,0 L110,98 L118,118 L98,110 Z"         stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+      <path d="M0,0 L100,100 L118,118 L100,100 Z"       stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+      <path d="M0,0 L-110,98 L-118,118 L-98,110 Z"      stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+      <path d="M0,0 L-100,100 L-118,118 L-100,100 Z"    stroke="white" stroke-width="0.9" fill="none" opacity="0.5"/>
+
+      <!-- Rings -->
+      <circle cx="0" cy="0" r="195" stroke="white" stroke-width="0.6" opacity="0.25"/>
+      <circle cx="0" cy="0" r="140" stroke="white" stroke-width="0.4" opacity="0.14"/>
+      <circle cx="0" cy="0" r="28"  stroke="white" stroke-width="0.7" opacity="0.45"/>
+      <circle cx="0" cy="0" r="5"   stroke="white" stroke-width="1"   opacity="0.7"/>
+
+      <!-- Needle: always points up (rose rotates) -->
+      <g id="needle">
+        <line id="needle-line" x1="0" y1="0" x2="0" y2="-182"
+          stroke="white" stroke-width="1.5" opacity="0" stroke-dasharray="3 5"/>
+        <polygon id="needle-head" points="0,-190 -5,-176 5,-176" fill="white" opacity="0"/>
+      </g>
+
+      <!-- Ray hit zones -->
+      <g id="ray-zones" fill="transparent" stroke="none">
+        <path class="ray-hit" data-idx="0" d="M0,0 L-30,-195 L30,-195 Z"   style="cursor:pointer"/>
+        <path class="ray-hit" data-idx="1" d="M0,0 L50,-170 L170,-50 Z"    style="cursor:pointer"/>
+        <path class="ray-hit" data-idx="2" d="M0,0 L195,-30 L195,30 Z"     style="cursor:pointer"/>
+        <path class="ray-hit" data-idx="3" d="M0,0 L170,50 L50,170 Z"      style="cursor:pointer"/>
+        <path class="ray-hit" data-idx="4" d="M0,0 L30,195 L-30,195 Z"     style="cursor:pointer"/>
+        <path class="ray-hit" data-idx="5" d="M0,0 L-50,170 L-170,50 Z"    style="cursor:pointer"/>
+        <path class="ray-hit" data-idx="6" d="M0,0 L-195,30 L-195,-30 Z"   style="cursor:pointer"/>
+        <path class="ray-hit" data-idx="7" d="M0,0 L-170,-50 L-50,-170 Z"  style="cursor:pointer"/>
+      </g>
+    </svg>
+
+    <!-- Electric arc overlay -->
+    <svg id="arc-svg" viewBox="-210 -210 420 420" xmlns="http://www.w3.org/2000/svg"></svg>
+
+    <!-- Cardinal labels (fixed) -->
+    <div class="cardinal n">N</div>
+    <div class="cardinal s">S</div>
+    <div class="cardinal e">E</div>
+    <div class="cardinal o">O</div>
+
+  </div>
+
+  <!-- Controls: ← name → -->
+  <div class="wind-controls">
+    <button class="arrow-btn" id="btn-prev" aria-label="Vento precedente">
+      <svg width="18" height="18" viewBox="0 0 32 32" fill="none">
+        <polyline points="20,6 10,16 20,26" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+
+    <div class="wind-label">
+      <div class="wind-name"     id="wind-name">Tramontana</div>
+      <div class="wind-subtitle" id="wind-subtitle">N · 0°</div>
+      <div class="wind-desc"     id="wind-desc">Freddo e secco, scende dalle Alpi verso il mare</div>
+      <div class="intensity-wrap" id="intensity-wrap">
+        <span class="intensity-label">Forza</span>
+        <div class="intensity-bar">
+          <div class="intensity-fill" id="intensity-fill" style="width:85%"></div>
+        </div>
+        <span class="intensity-label" id="intensity-val">Forte</span>
+      </div>
+    </div>
+
+    <button class="arrow-btn" id="btn-next" aria-label="Vento successivo">
+      <svg width="18" height="18" viewBox="0 0 32 32" fill="none">
+        <polyline points="12,6 22,16 12,26" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Dots -->
+  <div class="dots" id="dots"></div>
+
+</div>
+
+<!-- Keyboard hint -->
+<div id="kbd-hint">← → navigare · click sul raggio per selezionare</div>
+
+<script>
+// ─── Wind data ────────────────────────────────────────────────────────────────
+const WINDS = [
+  { name:"Tramontana", sub:"N · 0°",    desc:"Freddo e secco, scende dalle Alpi verso il mare",           angle:270, screenDeg:270, temp:-1,   force:0.85 },
+  { name:"Grecale",    sub:"NE · 45°",  desc:"Vento freddo dai Balcani, porta cielo limpido",             angle:315, screenDeg:315, temp:-0.6, force:0.70 },
+  { name:"Levante",    sub:"E · 90°",   desc:"Nasce ad est, porta umidità dal mare Adriatico",            angle:  0, screenDeg:  0, temp: 0.1, force:0.40 },
+  { name:"Scirocco",   sub:"SE · 135°", desc:"Caldo e umido, soffia dal deserto del Sahara",              angle: 45, screenDeg: 45, temp: 1.0, force:0.75 },
+  { name:"Ostro",      sub:"S · 180°",  desc:"Vento meridionale, segnale di piogge imminenti",            angle: 90, screenDeg: 90, temp: 0.7, force:0.50 },
+  { name:"Libeccio",   sub:"SW · 225°", desc:"Impetuoso vento di ponente, agita il Tirreno",              angle:135, screenDeg:135, temp: 0.2, force:0.90 },
+  { name:"Ponente",    sub:"O · 270°",  desc:"Mite vento occidentale, annuncia il tramonto",              angle:180, screenDeg:180, temp: 0.3, force:0.30 },
+  { name:"Maestrale",  sub:"NO · 315°", desc:"Il re dei venti mediterranei, fresco e teso da nord-ovest", angle:225, screenDeg:225, temp:-0.4, force:0.95 },
+];
+
+const INTENSITY_LABELS = ["Debole","Debole","Moderato","Moderato","Forte","Forte","Molto forte","Burrascoso","Tempestoso","Tempestoso","Tempestoso"];
+
+function forceLabel(f) {
+  const idx = Math.round(f * 10);
+  return INTENSITY_LABELS[Math.min(idx, INTENSITY_LABELS.length-1)];
+}
+
+let current = 0;
+let globalTime = 0;
+
+// ─── Canvas setup ─────────────────────────────────────────────────────────────
+const bgCanvas    = document.getElementById('canvas-bg');
+const bgCtx       = bgCanvas.getContext('2d');
+const glowCanvas  = document.getElementById('glow-canvas');
+const glowCtx     = glowCanvas.getContext('2d');
+const grainCanvas = document.getElementById('grain-canvas');
+const grainCtx    = grainCanvas.getContext('2d');
+
+function resizeAll() {
+  [bgCanvas, glowCanvas, grainCanvas].forEach(c => {
+    c.width  = window.innerWidth;
+    c.height = window.innerHeight;
+  });
+  generateGrain();
+}
+window.addEventListener('resize', () => { resizeAll(); refreshParticles(); });
+
+// ─── Grain texture ────────────────────────────────────────────────────────────
+function generateGrain() {
+  const w = grainCanvas.width, h = grainCanvas.height;
+  const id = grainCtx.createImageData(w, h);
+  const d  = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.random() * 255;
+    d[i] = d[i+1] = d[i+2] = v;
+    d[i+3] = 255;
+  }
+  grainCtx.putImageData(id, 0, 0);
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function getRoseCenter() {
+  const r = document.querySelector('.rose-wrap').getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+function getRoseScale() {
+  return document.querySelector('.rose-wrap').getBoundingClientRect().width / 420;
+}
+function screenAngle(idx) { return WINDS[idx].screenDeg; }
+
+// ─── Color system ─────────────────────────────────────────────────────────────
+function windRGB(temp) {
+  if (temp < 0) {
+    const t = -temp;
+    return [ Math.round(200 - t*120), Math.round(220 - t*50), 255 ];
+  } else {
+    const t = temp;
+    return [ 255, Math.round(240 - t*140), Math.round(255 - t*230) ];
+  }
+}
+function windColor(temp, alpha) {
+  const [r,g,b] = windRGB(temp);
+  return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+}
+function windHex(temp) {
+  const [r,g,b] = windRGB(temp);
+  return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`;
+}
+
+// ─── Particles ────────────────────────────────────────────────────────────────
+class Particle {
+  constructor() { this.reset(true); }
+
+  reset(stagger = false) {
+    const w      = WINDS[current];
+    this.force   = w.force;
+    this.temp    = w.temp;
+    const baseAng = screenAngle(current) * Math.PI / 180;
+    const halfAngle = (0.12 + (1 - this.force) * 0.45) * (Math.random() < 0.5 ? 1 : -1);
+    const ang = baseAng + halfAngle * Math.random();
+    this.vx    = Math.cos(ang);
+    this.vy    = Math.sin(ang);
+    this.speed = 1.0 + this.force * 2.8 + Math.random() * 1.2;
+    this.turbAmp   = 0.12 + (1 - this.force) * 0.45 + Math.max(0, this.temp) * 0.25;
+    this.turbFreq  = 0.04 + Math.random() * 0.03;
+    this.turbPhase = Math.random() * Math.PI * 2;
+    this.maxLife = 45 + (1 - this.force) * 50 + Math.random() * 35;
+    this.life    = stagger ? Math.floor(Math.random() * this.maxLife) : 0;
+    const c = getRoseCenter();
+    const startR = Math.random() * 8;
+    this.x  = c.x + this.vx * startR;
+    this.y  = c.y + this.vy * startR;
+    this.depth = Math.random();
+    const rnd = Math.random();
+    this.type = rnd < 0.60 ? 0 : rnd < 0.90 ? 1 : 2;
+    this.baseSize = this.type === 1
+      ? 8 + (1-this.force)*20 + Math.random()*10
+      : 1.0 + (1-this.force)*1.5 + Math.random()*1.0;
+    this.trail = [];
+    this.sparkPhase = Math.random() * Math.PI * 2;
+  }
+
+  update() {
+    const turb = Math.sin(globalTime * this.turbFreq + this.turbPhase + this.life * 0.08) * this.turbAmp;
+    const nx = -this.vy, ny = this.vx;
+    const spd = this.speed * (1 - this.life / this.maxLife * 0.4);
+    if (this.type === 0) {
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > 12) this.trail.shift();
+    }
+    this.x += this.vx * spd + nx * turb * spd;
+    this.y += this.vy * spd + ny * turb * spd;
+    this.life++;
+    if (this.life >= this.maxLife) this.reset(false);
+  }
+
+  draw(ctx) {
+    // Soft clip: fade out near viewport edges
+    const margin = 80;
+    const ex = Math.min(this.x / margin, (bgCanvas.width - this.x) / margin, 1);
+    const ey = Math.min(this.y / margin, (bgCanvas.height - this.y) / margin, 1);
+    const edgeFade = Math.max(0, Math.min(ex, ey));
+    if (edgeFade <= 0) return;
+
+    const p   = this.life / this.maxLife;
+    const env = (p < 0.1 ? p / 0.1 : p > 0.6 ? 1 - (p - 0.6) / 0.4 : 1) * edgeFade;
+    const [r,g,b] = windRGB(this.temp);
+    const bright  = 0.4 + this.depth * 0.6;
+
+    if (this.type === 0) {
+      if (this.trail.length < 2) return;
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(this.trail[0].x, this.trail[0].y);
+      for (let i = 1; i < this.trail.length; i++) ctx.lineTo(this.trail[i].x, this.trail[i].y);
+      ctx.lineTo(this.x, this.y);
+      ctx.strokeStyle = `rgba(${Math.round(r*bright)},${Math.round(g*bright)},${Math.round(b*bright)},${(env*bright*0.13).toFixed(3)})`;
+      ctx.lineWidth = this.baseSize * 5;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(${Math.min(255,Math.round(r*bright+80))},${Math.min(255,Math.round(g*bright+40))},${Math.min(255,Math.round(b*bright+20))},${(env*0.72).toFixed(3)})`;
+      ctx.lineWidth = this.baseSize * 0.8;
+      ctx.stroke();
+      ctx.restore();
+    } else if (this.type === 1) {
+      const rad = this.baseSize * (0.6 + this.depth * 0.4);
+      ctx.save();
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, rad);
+      grad.addColorStop(0,   `rgba(${Math.round(r*bright)},${Math.round(g*bright)},${Math.round(b*bright)},${(env*bright*0.3).toFixed(3)})`);
+      grad.addColorStop(0.5, `rgba(${Math.round(r*bright)},${Math.round(g*bright)},${Math.round(b*bright)},${(env*bright*0.09).toFixed(3)})`);
+      grad.addColorStop(1,   `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else {
+      const flicker = 0.65 + 0.35 * Math.sin(globalTime * 0.4 + this.sparkPhase);
+      const sz = this.baseSize * 3 * flicker;
+      ctx.save();
+      ctx.globalAlpha = env * flicker * (0.55 + this.depth * 0.45);
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, sz);
+      grad.addColorStop(0,    'rgba(255,255,255,1)');
+      grad.addColorStop(0.25, `rgba(${r},${g},${b},0.8)`);
+      grad.addColorStop(1,    `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, sz, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+let particleList = [];
+function totalCount() { return Math.round(80 + WINDS[current].force * 70); }
+function buildParticles() {
+  particleList = [];
+  const n = totalCount();
+  for (let i = 0; i < n; i++) particleList.push(new Particle());
+}
+function initParticles()    { buildParticles(); }
+function refreshParticles() { buildParticles(); }
+
+// ─── Glow halo ────────────────────────────────────────────────────────────────
+let glowPulse = 0;
+function drawGlow() {
+  glowPulse += 0.022;
+  const pulse = 0.55 + 0.15 * Math.sin(glowPulse);
+  glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
+  const w      = WINDS[current];
+  const center = getRoseCenter();
+  const angRad = screenAngle(current) * Math.PI / 180;
+  const r      = 360;
+  const ex     = center.x + Math.cos(angRad) * r;
+  const ey     = center.y + Math.sin(angRad) * r;
+  const [rr,gg,bb] = windRGB(w.temp);
+  const intensity  = 0.07 + w.force * 0.09;
+  const grad = glowCtx.createRadialGradient(ex, ey, 0, ex, ey, 420);
+  grad.addColorStop(0,   `rgba(${rr},${gg},${bb},${(intensity*pulse).toFixed(3)})`);
+  grad.addColorStop(0.4, `rgba(${rr},${gg},${bb},${(intensity*0.4*pulse).toFixed(3)})`);
+  grad.addColorStop(1,   `rgba(${rr},${gg},${bb},0)`);
+  glowCtx.fillStyle = grad;
+  glowCtx.fillRect(0, 0, glowCanvas.width, glowCanvas.height);
+  // Center pulse on rose
+  const roseR = document.querySelector('.rose-wrap').getBoundingClientRect().width * 0.14;
+  const cg = glowCtx.createRadialGradient(center.x, center.y, 0, center.x, center.y, roseR);
+  const cp = 0.06 + 0.04 * Math.sin(glowPulse * 1.5);
+  cg.addColorStop(0,   `rgba(${rr},${gg},${bb},${cp.toFixed(3)})`);
+  cg.addColorStop(1,   `rgba(${rr},${gg},${bb},0)`);
+  glowCtx.fillStyle = cg;
+  glowCtx.beginPath();
+  glowCtx.arc(center.x, center.y, roseR, 0, Math.PI * 2);
+  glowCtx.fill();
+}
+
+// ─── Active petal fill ────────────────────────────────────────────────────────
+// The 8 petal paths (N,NE,E,SE,S,SW,W,NW) in local SVG coords.
+// These are FIXED — the whole <rose-svg> rotates, so index 0 always = "up" petal.
+// We highlight the petal that maps to the current wind after rotation.
+// Since rose rotates by idx*45, the "up" petal always corresponds to current wind.
+const PETAL_PATHS = [
+  "M0,0 L-22,-160 L0,-195 L22,-160 Z",  // N petal (points up)
+];
+function updateActivePetal(windIdx) {
+  const fill  = document.getElementById('active-fill');
+  const [r,g,b] = windRGB(WINDS[windIdx].temp);
+  fill.innerHTML = `<path d="M0,0 L-22,-160 L0,-195 L22,-160 Z"
+    fill="rgba(${r},${g},${b},0.12)"
+    stroke="rgba(${r},${g},${b},0.55)"
+    stroke-width="1.2"/>`;
+}
+
+// ─── Needle pulse ─────────────────────────────────────────────────────────────
+let needlePhase = 0;
+function pulseNeedle() {
+  needlePhase += 0.035;
+  const a  = 0.4 + 0.35 * Math.sin(needlePhase);
+  const nl = document.getElementById('needle-line');
+  const nh = document.getElementById('needle-head');
+  const [r,g,b] = windRGB(WINDS[current].temp);
+  if (nl) {
+    nl.setAttribute('opacity', a.toFixed(2));
+    nl.setAttribute('stroke', `rgb(${r},${g},${b})`);
+  }
+  if (nh) {
+    nh.setAttribute('opacity', (a * 0.9 + 0.1).toFixed(2));
+    nh.setAttribute('fill', `rgb(${r},${g},${b})`);
+  }
+}
+
+// ─── Electric arc ─────────────────────────────────────────────────────────────
+const arcSvg = document.getElementById('arc-svg');
+function rnd(a, b) { return a + Math.random() * (b - a); }
+function lightningPts(x1, y1, x2, y2, steps = 7, spread = 16) {
+  const pts = [[x1, y1]];
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    pts.push([x1+(x2-x1)*t+rnd(-spread,spread), y1+(y2-y1)*t+rnd(-spread,spread)]);
+  }
+  pts.push([x2, y2]);
+  return pts.map((p,i) => (i?'L':'M')+p[0].toFixed(1)+','+p[1].toFixed(1)).join('');
+}
+
+let arcAnim = null;
+function triggerArc() {
+  arcSvg.innerHTML = '';
+  if (arcAnim) cancelAnimationFrame(arcAnim);
+  const [r,g,b] = windRGB(WINDS[current].temp);
+  let startTime = null;
+  const DURATION = 320;
+
+  function frame(ts) {
+    if (!startTime) startTime = ts;
+    const elapsed = ts - startTime;
+    const t = Math.min(elapsed / DURATION, 1);
+    // Exponential decay with flicker
+    const flicker = Math.random() < 0.3 ? 0.4 : 1.0;
+    const alpha = Math.pow(1 - t, 1.8) * flicker;
+
+    if (alpha < 0.01) { arcSvg.innerHTML = ''; return; }
+
+    arcSvg.innerHTML = '';
+    // Glow
+    const glow = document.createElementNS('http://www.w3.org/2000/svg','path');
+    glow.setAttribute('d', lightningPts(0,0,0,-192,6,18));
+    glow.setAttribute('stroke', `rgba(${r},${g},${b},${(alpha*0.22).toFixed(3)})`);
+    glow.setAttribute('stroke-width','5');
+    glow.setAttribute('fill','none');
+    glow.setAttribute('stroke-linecap','round');
+    arcSvg.appendChild(glow);
+    // Core
+    const bolt = document.createElementNS('http://www.w3.org/2000/svg','path');
+    bolt.setAttribute('d', lightningPts(0,0,0,-192,9,12));
+    bolt.setAttribute('stroke', `rgba(${Math.min(255,r+60)},${Math.min(255,g+40)},255,${(alpha*0.85).toFixed(3)})`);
+    bolt.setAttribute('stroke-width','1');
+    bolt.setAttribute('fill','none');
+    bolt.setAttribute('stroke-linecap','round');
+    arcSvg.appendChild(bolt);
+    // Branch
+    const bx = rnd(-20,20), by = rnd(-80,-120);
+    const branch = document.createElementNS('http://www.w3.org/2000/svg','path');
+    branch.setAttribute('d', lightningPts(bx,by,bx+rnd(-35,35),by+rnd(-30,10),4,8));
+    branch.setAttribute('stroke', `rgba(${r},${g},${b},${(alpha*0.45).toFixed(3)})`);
+    branch.setAttribute('stroke-width','0.6');
+    branch.setAttribute('fill','none');
+    arcSvg.appendChild(branch);
+
+    arcAnim = requestAnimationFrame(frame);
+  }
+  arcAnim = requestAnimationFrame(frame);
+}
+
+// Idle arc
+function scheduleIdleArc() {
+  setTimeout(() => {
+    if (!animating) {
+      const [r,g,b] = windRGB(WINDS[current].temp);
+      const g2 = document.createElementNS('http://www.w3.org/2000/svg','path');
+      g2.setAttribute('d', lightningPts(0,0,0,-192,5,6));
+      g2.setAttribute('stroke',`rgba(${r},${g},${b},0.35)`);
+      g2.setAttribute('stroke-width','0.8');
+      g2.setAttribute('fill','none');
+      arcSvg.appendChild(g2);
+      setTimeout(() => { if (arcSvg.children.length) arcSvg.innerHTML=''; }, 90);
+    }
+    scheduleIdleArc();
+  }, 2400 + Math.random() * 2000);
+}
+
+// ─── Rose rotation ────────────────────────────────────────────────────────────
+let currentRot = 0, targetRot = 0, rotRAF = null, animating = false;
+function rotateTo(deg) {
+  let diff = ((deg - currentRot) % 360 + 360) % 360;
+  if (diff > 180) diff -= 360;
+  targetRot = currentRot + diff;
+  if (rotRAF) return;
+  function step() {
+    const d = targetRot - currentRot;
+    if (Math.abs(d) < 0.15) {
+      currentRot = targetRot;
+      document.getElementById('rose-svg').style.transform = `rotate(${currentRot}deg)`;
+      rotRAF = null; animating = false; return;
+    }
+    currentRot += d * 0.1;
+    document.getElementById('rose-svg').style.transform = `rotate(${currentRot}deg)`;
+    rotRAF = requestAnimationFrame(step);
+  }
+  animating = true;
+  rotRAF = requestAnimationFrame(step);
+}
+function getWindRoseRotation(idx) { return idx * 45; }
+
+// ─── Dots ─────────────────────────────────────────────────────────────────────
+function buildDots() {
+  const el = document.getElementById('dots');
+  el.innerHTML = '';
+  WINDS.forEach((_,i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i===current?' active':'');
+    d.addEventListener('click', () => navigate(i));
+    el.appendChild(d);
+  });
+}
+function updateDots() {
+  document.querySelectorAll('.dot').forEach((d,i) => d.classList.toggle('active', i===current));
+}
+
+// ─── Ray click zones ──────────────────────────────────────────────────────────
+document.querySelectorAll('.ray-hit').forEach(zone => {
+  zone.addEventListener('click', () => navigate(parseInt(zone.dataset.idx)));
+});
+
+// ─── Navigation ───────────────────────────────────────────────────────────────
+function navigate(idx) {
+  if (idx === current) return;
+  current = idx;
+  updateDisplay(current);
+  hideHint();
+}
+document.getElementById('btn-prev').addEventListener('click', () => { navigate((current-1+WINDS.length)%WINDS.length); hideHint(); });
+document.getElementById('btn-next').addEventListener('click', () => { navigate((current+1)%WINDS.length);              hideHint(); });
+document.addEventListener('keydown', e => {
+  if (e.key==='ArrowLeft')  { navigate((current-1+WINDS.length)%WINDS.length); hideHint(); }
+  if (e.key==='ArrowRight') { navigate((current+1)%WINDS.length);              hideHint(); }
+});
+
+// ─── Keyboard hint ────────────────────────────────────────────────────────────
+let hintHidden = false;
+function hideHint() {
+  if (hintHidden) return;
+  hintHidden = true;
+  document.getElementById('kbd-hint').classList.add('hidden');
+}
+setTimeout(() => { if(!hintHidden) document.getElementById('kbd-hint').classList.add('hidden'); }, 5000);
+
+// ─── Display update ───────────────────────────────────────────────────────────
+function updateDisplay(idx, instant = false) {
+  const w      = WINDS[idx];
+  const nameEl = document.getElementById('wind-name');
+  const subEl  = document.getElementById('wind-subtitle');
+  const descEl = document.getElementById('wind-desc');
+  const iwEl   = document.getElementById('intensity-wrap');
+  const ifEl   = document.getElementById('intensity-fill');
+  const ivEl   = document.getElementById('intensity-val');
+
+  rotateTo(getWindRoseRotation(idx));
+  refreshParticles();
+  updateActivePetal(idx);
+  updateDots();
+  if (!instant) triggerArc();
+
+  const [r,g,b] = windRGB(w.temp);
+  const hexCol  = windHex(w.temp);
+
+  if (instant) {
+    nameEl.textContent = w.name; subEl.textContent = w.sub;
+    descEl.textContent = w.desc;
+    nameEl.style.textShadow = `0 0 28px rgba(${r},${g},${b},0.55), 0 0 80px rgba(${r},${g},${b},0.15)`;
+    ifEl.style.width      = `${Math.round(w.force * 100)}%`;
+    ifEl.style.background = hexCol;
+    ivEl.textContent      = forceLabel(w.force);
+    return;
+  }
+
+  [nameEl, subEl, descEl, iwEl].forEach(el => el.classList.add('fading'));
+  setTimeout(() => {
+    nameEl.textContent = w.name; subEl.textContent = w.sub;
+    descEl.textContent = w.desc;
+    nameEl.style.textShadow = `0 0 28px rgba(${r},${g},${b},0.55), 0 0 80px rgba(${r},${g},${b},0.15)`;
+    ifEl.style.width      = `${Math.round(w.force * 100)}%`;
+    ifEl.style.background = hexCol;
+    ivEl.textContent      = forceLabel(w.force);
+    [nameEl, subEl, descEl, iwEl].forEach(el => el.classList.remove('fading'));
+    nameEl.classList.remove('glitch-in');
+    void nameEl.offsetWidth;
+    nameEl.classList.add('glitch-in');
+  }, 280);
+}
+
+// ─── Main loop ────────────────────────────────────────────────────────────────
+function loop() {
+  globalTime++;
+  bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+  for (let y = 0; y < bgCanvas.height; y += 4) {
+    bgCtx.fillStyle = 'rgba(0,0,0,0.032)';
+    bgCtx.fillRect(0, y, bgCanvas.width, 1);
+  }
+  particleList.forEach(p => p.update());
+  [...particleList].sort((a,b) => a.depth - b.depth).forEach(p => p.draw(bgCtx));
+  drawGlow();
+  pulseNeedle();
+  requestAnimationFrame(loop);
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  resizeAll();
+  buildDots();
+  initParticles();
+  updateDisplay(0, true);
+  scheduleIdleArc();
+  loop();
+});
+</script>
+</body>
+</html>
